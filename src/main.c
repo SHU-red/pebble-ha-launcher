@@ -1724,7 +1724,9 @@ static void edit_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
 
   // ---- Bottom split: Tags | Category ----
   // Tags row: labels joined with '·' (one row, ellipsis on overflow).
-  char tags[192];
+  // Static so the draw callback does not reserve ~260 bytes of the app's
+  // 2KB stack (chalk/basalt/diorite); the firmware text path needs the rest.
+  static char tags[192];
   tags[0] = '\0';
   const char *p = e->labels;
   while (p && p[0]) {
@@ -1762,7 +1764,7 @@ static void edit_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
   // Footer: the full entity id (script.<key> / scene.<key>, like the
   // notification timestamp line) — distinguishes same-named scene/script
   // rows at a glance.
-  char foot[72];
+  static char foot[72];
   snprintf(foot, sizeof(foot), "%s.%s", TYPE_DOMAIN(e->type), e->key);
   graphics_context_set_text_color(ctx, muted);
   graphics_draw_text(ctx, foot, fonts_get_system_font(FONT_KEY_GOTHIC_14),
@@ -2769,7 +2771,10 @@ static void main_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
       uint8_t fields = s_subtitle_fields;
       if (fields) {
         bool sym = (fields & SUBTITLE_SYMBOL) != 0;
-        char sub[192];
+        // Static: keep the draw callback's frame small enough for the 2KB
+        // app stack on non-touch platforms.
+        static char sub[192];
+        static char s2[200];
         sub[0] = '\0';
         if ((fields & SUBTITLE_AREA) && sc->area[0]) {
           snprintf(sub, sizeof(sub), "%s", sc->area);
@@ -2797,14 +2802,12 @@ static void main_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
             gpath_draw_filled(ctx, s_scene_tri);
           }
           if (sub[0]) {
-            char s2[200];
             snprintf(s2, sizeof(s2), "· %s", sub);
             graphics_draw_text(ctx, s2, fonts_get_system_font(FONT_KEY_GOTHIC_14),
                                GRect(57, 27, b.size.w - 63, 18),
                                GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
           }
         } else if (sym) {
-          char s2[200];
           snprintf(s2, sizeof(s2), sub[0] ? "$ · %s" : "$", sub);
           graphics_draw_text(ctx, s2, fonts_get_system_font(FONT_KEY_GOTHIC_14),
                              GRect(44, 27, b.size.w - 50, 18),
