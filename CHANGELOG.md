@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.9.0
+
+Pebble Round support: every screen now fits the circular display, and the
+app no longer crashes on watches with a 2 KB app stack.
+
+- The shortcut picker card derives its layout from the screen bounds, so it
+  fits both 180×180 chalk and 260×260 gabbro round watches
+- Round main menu, sub-menus, reorder, dialogs, and loading status use
+  custom rows with row-aware side insets; outer rows stay inside the bezel
+  on 260 px watches while the focused row keeps the full text width
+- Round startup selects the first shortcut instead of the dots row
+- Round dialogs use narrower copy and smaller type on 180 px watches
+- Fixed the chalk startup crash: draw-callback formatting buffers moved to
+  static storage so the 2 KB app stack is no longer overflowed
+- Rectangular watches (PT2/emery and others) keep their existing layout
+
 ## 0.8.2
 
 - Opening the Shortcuts page and then tapping "Pick shortcuts" (or
