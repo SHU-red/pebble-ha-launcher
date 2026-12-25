@@ -88,6 +88,14 @@ static bool subtitle_preset_valid(uint8_t fields) {
 #define DIALOG_HINT_GAP 2
 #define DIALOG_HINT_H 54
 
+#if defined(PBL_ROUND)
+// Horizontal inset keeping round-screen content inside the bezel at the
+// narrowest row position the user reads (selected row and its neighbors).
+static int16_t round_side_margin(int16_t width) {
+  return (int16_t)((width * 12 + 50) / 100);
+}
+#endif
+
 // ---------------------------------------------------------------------------
 // Icon table: index == pebble.resources.media order in package.json.
 // Index 0 is the generic icon (ICON_SCRIPT_TEXT); unknown/empty -> 0.
@@ -737,6 +745,11 @@ static void dialog_cancel_timers(void) {
 //! final dialogs) the title alone is centered; the hint stays hidden.
 static void dialog_layout(void) {
   GRect b = layer_get_bounds(s_dialog_bg);
+#if defined(PBL_ROUND)
+  const int16_t side = round_side_margin(b.size.w);
+#else
+  const int16_t side = 8;
+#endif
   if (!layer_get_hidden(bitmap_layer_get_layer(s_dialog_icon))) {
     int16_t top = (b.size.h - (DIALOG_ICON_SIZE + DIALOG_ICON_GAP +
                                 DIALOG_TITLE_H + DIALOG_HINT_GAP + DIALOG_HINT_H)) / 2;
@@ -744,16 +757,16 @@ static void dialog_layout(void) {
                     GRect((b.size.w - DIALOG_ICON_SIZE) / 2, top,
                           DIALOG_ICON_SIZE, DIALOG_ICON_SIZE));
     layer_set_frame(text_layer_get_layer(s_dialog_text),
-                    GRect(8, top + DIALOG_ICON_SIZE + DIALOG_ICON_GAP,
-                          b.size.w - 16, DIALOG_TITLE_H));
+                    GRect(side, top + DIALOG_ICON_SIZE + DIALOG_ICON_GAP,
+                          b.size.w - 2 * side, DIALOG_TITLE_H));
     layer_set_frame(text_layer_get_layer(s_dialog_hint),
-                    GRect(8, top + DIALOG_ICON_SIZE + DIALOG_ICON_GAP +
+                    GRect(side, top + DIALOG_ICON_SIZE + DIALOG_ICON_GAP +
                               DIALOG_TITLE_H + DIALOG_HINT_GAP,
-                          b.size.w - 16, DIALOG_HINT_H));
+                          b.size.w - 2 * side, DIALOG_HINT_H));
   } else {
     int16_t top = (b.size.h - DIALOG_TITLE_H) / 2;
     layer_set_frame(text_layer_get_layer(s_dialog_text),
-                    GRect(8, top, b.size.w - 16, DIALOG_TITLE_H));
+                    GRect(side, top, b.size.w - 2 * side, DIALOG_TITLE_H));
   }
 }
 
@@ -796,7 +809,13 @@ static void dialog_create(void) {
   layer_add_child(s_dialog_bg, bitmap_layer_get_layer(s_dialog_icon));
 
   s_dialog_text = text_layer_create(GRect(8, 0, bounds.size.w - 16, DIALOG_TITLE_H));
+#if defined(PBL_ROUND)
+  // Round 180px screens need the narrower copy; 260px keeps the large type.
+  text_layer_set_font(s_dialog_text, fonts_get_system_font(
+      bounds.size.w >= 240 ? FONT_KEY_GOTHIC_24_BOLD : FONT_KEY_GOTHIC_18_BOLD));
+#else
   text_layer_set_font(s_dialog_text, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
+#endif
   text_layer_set_text_alignment(s_dialog_text, GTextAlignmentCenter);
   text_layer_set_overflow_mode(s_dialog_text, GTextOverflowModeWordWrap);
   text_layer_set_background_color(s_dialog_text, GColorClear);
@@ -804,7 +823,12 @@ static void dialog_create(void) {
   layer_add_child(s_dialog_bg, text_layer_get_layer(s_dialog_text));
 
   s_dialog_hint = text_layer_create(GRect(8, 0, bounds.size.w - 16, DIALOG_HINT_H));
+#if defined(PBL_ROUND)
+  text_layer_set_font(s_dialog_hint, fonts_get_system_font(
+      bounds.size.w >= 240 ? FONT_KEY_GOTHIC_18_BOLD : FONT_KEY_GOTHIC_14_BOLD));
+#else
   text_layer_set_font(s_dialog_hint, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD));
+#endif
   text_layer_set_text_alignment(s_dialog_hint, GTextAlignmentCenter);
   text_layer_set_overflow_mode(s_dialog_hint, GTextOverflowModeWordWrap);
   text_layer_set_background_color(s_dialog_hint, GColorClear);
@@ -1831,7 +1855,15 @@ static void edit_window_load(Window *window) {
   menu_layer_set_highlight_colors(s_edit_menu, s_accent, GColorBlack);
   layer_add_child(root, menu_layer_get_layer(s_edit_menu));
 
+#if defined(PBL_ROUND)
+  {
+    const int16_t side = round_side_margin(bounds.size.w);
+    s_edit_status = text_layer_create(GRect(side, (bounds.size.h - 80) / 2,
+                                            bounds.size.w - 2 * side, 80));
+  }
+#else
   s_edit_status = text_layer_create(GRect(8, (bounds.size.h - 60) / 2, bounds.size.w - 20, 60));
+#endif
   text_layer_set_font(s_edit_status, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD));
   text_layer_set_text_alignment(s_edit_status, GTextAlignmentCenter);
   text_layer_set_overflow_mode(s_edit_status, GTextOverflowModeWordWrap);
@@ -1982,53 +2014,83 @@ static uint16_t sub_get_num_rows(MenuLayer *menu_layer, uint16_t section_index,
   return page == SUB_PAGE_SHORTCUTS ? 4 : 3;
 }
 
+#if defined(PBL_ROUND)
+static int16_t sub_get_cell_height(MenuLayer *menu_layer, MenuIndex *cell_index,
+                                   void *callback_context) {
+  (void)menu_layer;
+  (void)cell_index;
+  (void)callback_context;
+  return 40;
+}
+#endif
+
 static void sub_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
                          void *callback_context) {
   uint8_t page = sub_page_id(callback_context);
   uint16_t row = cell_index->row;
-  char sub[48];
+  // Static: the draw callback runs against a 2KB stack on chalk/basalt/diorite.
+  static char sub[48];
+  const char *title;
+  const char *subtitle = NULL;
 
   if (page == SUB_PAGE_ROOT) {
     if (row == 0) {
-      menu_cell_basic_draw(ctx, cell_layer, "Shortcuts",
-                           "Pick, order, update, filter", NULL);
+      title = "Shortcuts";
+      subtitle = "Pick, order, update, filter";
     } else {
-      menu_cell_basic_draw(ctx, cell_layer, "Settings",
-                           "Auto close, info line, vibrations", NULL);
+      title = "Settings";
+      subtitle = "Auto close, info line, vibrations";
     }
-    return;
-  }
-
-  if (page == SUB_PAGE_SHORTCUTS) {
+  } else if (page == SUB_PAGE_SHORTCUTS) {
     if (row == 0) {
-      menu_cell_basic_draw(ctx, cell_layer, "Pick shortcuts",
-                           "Choose scripts and scenes from Home Assistant", NULL);
+      title = "Pick shortcuts";
+      subtitle = "Choose scripts and scenes from Home Assistant";
     } else if (row == 1) {
-      menu_cell_basic_draw(ctx, cell_layer, "Change Order",
-                           "Select, move with up/down, select to drop", NULL);
+      title = "Change Order";
+      subtitle = "Select, move with up/down, select to drop";
     } else if (row == 2) {
-      menu_cell_basic_draw(ctx, cell_layer, "Update metadata",
-                           "Refresh names, icons and labels from Home Assistant", NULL);
+      title = "Update metadata";
+      subtitle = "Refresh names, icons and labels from Home Assistant";
     } else {
       snprintf(sub, sizeof(sub), "%s - SELECT cycles",
                s_label_filter[0] ? s_label_filter : "All");
-      menu_cell_basic_draw(ctx, cell_layer, "Label filter", sub, NULL);
+      title = "Label filter";
+      subtitle = sub;
     }
-    return;
-  }
-
-  // Settings page
-  if (row == 0) {
+  } else if (row == 0) {
     snprintf(sub, sizeof(sub), "%s - SELECT cycles", autoclose_label(s_autoclose_seconds));
-    menu_cell_basic_draw(ctx, cell_layer, "Automatic close", sub, NULL);
+    title = "Automatic close";
+    subtitle = sub;
   } else if (row == 1) {
     // The preset names ('none - only name', ...) are longer than the
     // autoclose labels, so no ' - SELECT cycles' hint here.
-    menu_cell_basic_draw(ctx, cell_layer, "Info line", subtitle_label(s_subtitle_fields), NULL);
+    title = "Info line";
+    subtitle = subtitle_label(s_subtitle_fields);
   } else {
     snprintf(sub, sizeof(sub), "%s - SELECT cycles", s_vibrate_enabled ? "ON" : "OFF");
-    menu_cell_basic_draw(ctx, cell_layer, "Vibrations", sub, NULL);
+    title = "Vibrations";
+    subtitle = sub;
   }
+
+#if defined(PBL_ROUND)
+  GRect b = layer_get_bounds(cell_layer);
+  bool selected = menu_cell_layer_is_highlighted(cell_layer);
+  const int16_t side = round_side_margin(b.size.w);
+  graphics_context_set_fill_color(ctx, selected ? s_accent : theme_bg());
+  graphics_fill_rect(ctx, b, 0, GCornerNone);
+  graphics_context_set_text_color(ctx, selected ? GColorBlack : theme_fg());
+  graphics_draw_text(ctx, title, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                     GRect(side, 2, b.size.w - 2 * side, 22),
+                     GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  if (subtitle) {
+    graphics_context_set_text_color(ctx, selected ? GColorBlack : theme_muted());
+    graphics_draw_text(ctx, subtitle, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                       GRect(side, 22, b.size.w - 2 * side, 18),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+  }
+#else
+  menu_cell_basic_draw(ctx, cell_layer, title, subtitle, NULL);
+#endif
 }
 
 static void sub_select_cb(MenuLayer *menu_layer, MenuIndex *cell_index, void *callback_context) {
@@ -2083,6 +2145,9 @@ static void sub_window_load(Window *window) {
   page->menu = menu_layer_create(layer_get_bounds(root));
   menu_layer_set_callbacks(page->menu, &page->page, (MenuLayerCallbacks){
     .get_num_rows = sub_get_num_rows,
+#if defined(PBL_ROUND)
+    .get_cell_height = sub_get_cell_height,
+#endif
     .draw_row = sub_draw_row,
     .select_click = sub_select_cb,
   });
@@ -2262,6 +2327,16 @@ static uint16_t reorder_get_num_rows(MenuLayer *menu_layer, uint16_t section_ind
   return s_shortcut_count;
 }
 
+#if defined(PBL_ROUND)
+static int16_t reorder_get_cell_height(MenuLayer *menu_layer, MenuIndex *cell_index,
+                                       void *callback_context) {
+  (void)menu_layer;
+  (void)cell_index;
+  (void)callback_context;
+  return 40;
+}
+#endif
+
 static void reorder_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
                              void *callback_context) {
   if (cell_index->row >= s_shortcut_count) {
@@ -2271,6 +2346,21 @@ static void reorder_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *
   GRect b = layer_get_bounds(cell_layer);
   bool selected = menu_layer_is_index_selected(s_reorder_menu, (MenuIndex *)cell_index);
   bool held = (s_reorder_held == (int32_t)cell_index->row);
+
+#if defined(PBL_ROUND)
+  const int16_t side = round_side_margin(b.size.w);
+  const int16_t icon_x = side;
+  const int16_t text_x = side + 36;
+  const int16_t text_w = b.size.w - side - text_x;
+  const int16_t title_y = 2;
+  const int16_t sub_y = 22;
+#else
+  const int16_t icon_x = 6;
+  const int16_t text_x = 44;
+  const int16_t text_w = b.size.w - 50;
+  const int16_t title_y = 4;
+  const int16_t sub_y = 27;
+#endif
 
   // Row background: accent when selected, theme otherwise.
   graphics_context_set_fill_color(ctx, selected ? s_accent : theme_bg());
@@ -2282,13 +2372,13 @@ static void reorder_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *
                                                  : icon_resource_white(sc->icon_idx);
   GBitmap *icon = gbitmap_create_with_resource(icon_res);
   graphics_context_set_compositing_mode(ctx, GCompOpSet);
-  graphics_draw_bitmap_in_rect(ctx, icon, GRect(6, (b.size.h - 32) / 2, 32, 32));
+  graphics_draw_bitmap_in_rect(ctx, icon, GRect(icon_x, (b.size.h - 32) / 2, 32, 32));
   gbitmap_destroy(icon);
 
   graphics_context_set_text_color(ctx, selected ? GColorBlack : theme_fg());
   graphics_draw_text(ctx, sc->name[0] ? sc->name : sc->key,
                      fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
-                     GRect(44, 4, b.size.w - 50, 22),
+                     GRect(text_x, title_y, text_w, 22),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
 
   // The subtitle tells what the next SELECT press does: grab this row
@@ -2296,7 +2386,7 @@ static void reorder_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *
   const char *subtitle = held ? "DROP" : "MOVE";
   graphics_context_set_text_color(ctx, selected ? GColorBlack : theme_muted());
   graphics_draw_text(ctx, subtitle, fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                     GRect(44, 27, b.size.w - 50, 18),
+                     GRect(text_x, sub_y, text_w, 18),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
 }
 
@@ -2390,6 +2480,9 @@ static void reorder_window_load(Window *window) {
   s_reorder_menu = menu_layer_create(bounds);
   menu_layer_set_callbacks(s_reorder_menu, NULL, (MenuLayerCallbacks){
     .get_num_rows = reorder_get_num_rows,
+#if defined(PBL_ROUND)
+    .get_cell_height = reorder_get_cell_height,
+#endif
     .draw_row = reorder_draw_row,
   });
   menu_layer_pad_bottom_enable(s_reorder_menu, true);
@@ -2437,7 +2530,11 @@ static uint16_t main_get_num_rows(MenuLayer *menu_layer, uint16_t section_index,
 //! keep a comfortable touch target.
 static int16_t main_get_cell_height(MenuLayer *menu_layer, MenuIndex *cell_index,
                                     void *callback_context) {
+#if defined(PBL_ROUND)
+  return cell_index->row == 0 ? 15 : 40;
+#else
   return cell_index->row == 0 ? 15 : 48;
+#endif
 }
 
 // ---------------------------------------------------------------------------
@@ -2611,6 +2708,41 @@ static void main_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
   uint16_t row = cell_index->row;
   GRect bounds = layer_get_bounds(cell_layer);
 
+#if defined(PBL_ROUND)
+  const int16_t side = round_side_margin(bounds.size.w);
+  const int16_t icon_x = side;
+  const int16_t text_x = side + 36;
+  const int16_t text_right = bounds.size.w - side;
+  const int16_t text_w = text_right - text_x;
+  const int16_t badge_cx = bounds.size.w - side - 8;
+  const int16_t badge_cy = 20;
+  const int16_t title_y = 2;
+  const int16_t sub_y = 22;
+  const int16_t big_x = side;
+  const int16_t big_w = bounds.size.w - 2 * side;
+  const int16_t big_y = 5;
+  const int16_t name_err_y = 26;
+  const int16_t name_err_h = 14;
+  const int16_t big_err_y = 26;
+  const int16_t big_err_h = 14;
+#else
+  const int16_t icon_x = 6;
+  const int16_t text_x = 44;
+  const int16_t text_right = bounds.size.w - 6;
+  const int16_t text_w = bounds.size.w - 50;
+  const int16_t badge_cx = bounds.size.w - 16;
+  const int16_t badge_cy = 16;
+  const int16_t title_y = 4;
+  const int16_t sub_y = 27;
+  const int16_t big_x = 8;
+  const int16_t big_w = bounds.size.w - 16;
+  const int16_t big_y = 5;
+  const int16_t name_err_y = 31;
+  const int16_t name_err_h = 16;
+  const int16_t big_err_y = 33;
+  const int16_t big_err_h = 14;
+#endif
+
   if (row == 0) {
     // Narrow entry row: three horizontal accent dots, centered. While the
     // pull-down gesture is armed the row INVERTS (accent fill, black dots)
@@ -2634,6 +2766,23 @@ static void main_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
     Shortcut *sc = &s_shortcuts[row - 1];
     GRect b = layer_get_bounds(cell_layer);
     bool selected = menu_layer_is_index_selected(s_main_menu, (MenuIndex *)cell_index);
+    int16_t title_w = text_w;
+    int16_t centered_w = big_w;
+    int16_t missing_w;
+#if defined(PBL_ROUND)
+    if (sc->missing) {
+      int16_t shortened = badge_cx - 8 - text_x;
+      if (shortened < title_w) title_w = shortened;
+      shortened = badge_cx - 8 - big_x;
+      if (shortened < centered_w) centered_w = shortened;
+    }
+    missing_w = badge_cx - 8 - text_x;
+#else
+    missing_w = bounds.size.w - 68;
+#endif
+    if (missing_w < 0) {
+      missing_w = 0;
+    }
 
     // Row background: accent when selected, theme otherwise.
     graphics_context_set_fill_color(ctx, selected ? s_accent : theme_bg());
@@ -2658,20 +2807,20 @@ static void main_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
           exec ? (selected ? GColorBlack : exec_col)
                : (selected ? GColorBlack : theme_fg()));
       graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                         GRect(8, 5, b.size.w - 16, 28),
+                         GRect(big_x, big_y, centered_w, 28),
                          GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
       if (exec && exec_failed) {
         graphics_context_set_text_color(ctx, selected ? GColorBlack : exec_col);
         graphics_draw_text(ctx, s_exec_error[0] ? s_exec_error : "Error",
                            fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                           GRect(8, 31, b.size.w - 16, 16),
+                           GRect(big_x, name_err_y, centered_w, name_err_h),
                            GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
       } else if (!exec && sc->missing) {
         graphics_context_set_fill_color(ctx, GColorRed);
-        graphics_fill_circle(ctx, GPoint(b.size.w - 16, 16), 8);
+        graphics_fill_circle(ctx, GPoint(badge_cx, badge_cy), 8);
         graphics_context_set_text_color(ctx, GColorWhite);
         graphics_draw_text(ctx, "!", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                           GRect(b.size.w - 24, 8, 16, 16),
+                           GRect(badge_cx - 8, badge_cy - 8, 16, 16),
                            GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
       }
       return;
@@ -2693,7 +2842,7 @@ static void main_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
     // RGBA glyphs composite their own color via GCompOpSet; the transparent
     // background is left untouched, so there is no white/black square.
     graphics_context_set_compositing_mode(ctx, GCompOpSet);
-    graphics_draw_bitmap_in_rect(ctx, icon, GRect(6, (b.size.h - 32) / 2, 32, 32));
+    graphics_draw_bitmap_in_rect(ctx, icon, GRect(icon_x, (b.size.h - 32) / 2, 32, 32));
     gbitmap_destroy(icon);
 
     // Info line "none - big name" preset: the icon stays on the left, the
@@ -2707,20 +2856,20 @@ static void main_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
           exec ? (selected ? GColorBlack : exec_col)
                : (selected ? GColorBlack : theme_fg()));
       graphics_draw_text(ctx, label, fonts_get_system_font(FONT_KEY_GOTHIC_24_BOLD),
-                         GRect(44, 5, b.size.w - 50, 28),
+                         GRect(text_x, big_y, title_w, 28),
                          GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
       if (exec && exec_failed) {
         graphics_context_set_text_color(ctx, selected ? GColorBlack : exec_col);
         graphics_draw_text(ctx, s_exec_error[0] ? s_exec_error : "Error",
                            fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                           GRect(44, 33, b.size.w - 50, 14),
+                           GRect(text_x, big_err_y, text_w, big_err_h),
                            GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
       } else if (!exec && sc->missing) {
         graphics_context_set_fill_color(ctx, GColorRed);
-        graphics_fill_circle(ctx, GPoint(b.size.w - 16, 16), 8);
+        graphics_fill_circle(ctx, GPoint(badge_cx, badge_cy), 8);
         graphics_context_set_text_color(ctx, GColorWhite);
         graphics_draw_text(ctx, "!", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                           GRect(b.size.w - 24, 8, 16, 16),
+                           GRect(badge_cx - 8, badge_cy - 8, 16, 16),
                            GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
       }
       return;
@@ -2739,7 +2888,7 @@ static void main_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
         exec ? (selected ? GColorBlack : exec_col)
              : (selected ? GColorBlack : theme_fg()));
     graphics_draw_text(ctx, title, fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
-                       GRect(44, 4, b.size.w - 50, 22),
+                       GRect(text_x, title_y, title_w, 22),
                        GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
 
     if (exec) {
@@ -2748,20 +2897,20 @@ static void main_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
         graphics_context_set_text_color(ctx, selected ? GColorBlack : exec_col);
         graphics_draw_text(ctx, s_exec_error[0] ? s_exec_error : "Error",
                            fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                           GRect(44, 27, b.size.w - 50, 18),
+                           GRect(text_x, sub_y, text_w, 18),
                            GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
       }
     } else if (sc->missing) {
       graphics_context_set_text_color(ctx, selected ? GColorDarkGray : GColorRed);
       graphics_draw_text(ctx, "Missing in Home Assistant",
                          fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                         GRect(44, 27, b.size.w - 68, 18),
+                         GRect(text_x, sub_y, missing_w, 18),
                          GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
       graphics_context_set_fill_color(ctx, GColorRed);
-      graphics_fill_circle(ctx, GPoint(b.size.w - 16, 16), 8);
+      graphics_fill_circle(ctx, GPoint(badge_cx, badge_cy), 8);
       graphics_context_set_text_color(ctx, GColorWhite);
       graphics_draw_text(ctx, "!", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                         GRect(b.size.w - 24, 8, 16, 16),
+                         GRect(badge_cx - 8, badge_cy - 8, 16, 16),
                          GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
     } else {
       // Second line: the Info-line setting picks which fields show, in
@@ -2798,30 +2947,43 @@ static void main_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
           // x=53, the text starts at x=57, so they never touch.
           if (s_scene_tri) {
             graphics_context_set_fill_color(ctx, sub_col);
-            gpath_move_to(s_scene_tri, GPoint(45, 36));
+            gpath_move_to(s_scene_tri, GPoint(text_x + 1, sub_y + 9));
             gpath_draw_filled(ctx, s_scene_tri);
           }
           if (sub[0]) {
             snprintf(s2, sizeof(s2), "· %s", sub);
             graphics_draw_text(ctx, s2, fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                               GRect(57, 27, b.size.w - 63, 18),
+                               GRect(text_x + 13, sub_y, text_right - (text_x + 13), 18),
                                GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
           }
         } else if (sym) {
           snprintf(s2, sizeof(s2), sub[0] ? "$ · %s" : "$", sub);
           graphics_draw_text(ctx, s2, fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                             GRect(44, 27, b.size.w - 50, 18),
+                             GRect(text_x, sub_y, text_w, 18),
                              GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
         } else {
           graphics_draw_text(ctx, sub, fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                             GRect(44, 27, b.size.w - 50, 18),
+                             GRect(text_x, sub_y, text_w, 18),
                              GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
         }
       }
     }
   } else {
+#if defined(PBL_ROUND)
+    graphics_context_set_fill_color(ctx, theme_bg());
+    graphics_fill_rect(ctx, bounds, 0, GCornerNone);
+    graphics_context_set_text_color(ctx, theme_fg());
+    graphics_draw_text(ctx, "No shortcuts yet", fonts_get_system_font(FONT_KEY_GOTHIC_18_BOLD),
+                       GRect(side, title_y, bounds.size.w - 2 * side, 22),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+    graphics_context_set_text_color(ctx, theme_muted());
+    graphics_draw_text(ctx, "Open Shortcuts to add", fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                       GRect(side, sub_y, bounds.size.w - 2 * side, 18),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
+#else
     menu_cell_basic_draw(ctx, cell_layer, "No shortcuts yet",
                          "Open Shortcuts to add", NULL);
+#endif
   }
 }
 
@@ -2941,7 +3103,18 @@ static void main_window_unload(Window *window) {
 }
 
 static void main_window_appear(Window *window) {
+#if defined(PBL_ROUND)
+  // Round MenuLayer starts/resets on row 0 (the dots entry); row 0 is never
+  // a valid main selection here, so move it to the first shortcut/hint row.
+  MenuIndex sel = menu_layer_get_selected_index(s_main_menu);
   menu_layer_reload_data(s_main_menu);
+  if (sel.row == 0) {
+    sel.row = 1;
+  }
+  menu_layer_set_selected_index(s_main_menu, sel, MenuRowAlignCenter, false);
+#else
+  menu_layer_reload_data(s_main_menu);
+#endif
 #if defined(PBL_PLATFORM_EMERY) || defined(PBL_PLATFORM_GABBRO)
   pull_arm();
 #endif
