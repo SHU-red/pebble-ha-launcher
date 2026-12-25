@@ -105,6 +105,23 @@ pebble clean && pebble build
 python3 -c "import zipfile,json;print(json.loads(zipfile.ZipFile('build/pebble-ha-launcher.pbw').read('appinfo.json'))['versionLabel'])"
 ```
 
+**Releasing — the repo version and the shipped version must be the same
+number.** CloudPebble keeps its own copy of the version and generates
+`package.json` from it, so a local bump never reaches its Release page:
+
+1. `npm version 0.9.0 --no-git-tag-version` — writes `package.json` plus both
+   version fields in `package-lock.json` in one step, so the two cannot
+   disagree. Never hand-edit them.
+2. `pebble clean && pebble build`, then check the label inside the `.pbw`
+   (command above).
+3. In CloudPebble set the project's **Settings → Version label** to that same
+   number, Compile, then publish from the Release page — the Release page shows
+   that Settings field, and an update submits it to the store.
+
+Pushing from CloudPebble writes `package.json` back out from that Settings
+field, so the push direction overwrites the repo's version (and anything the
+generated manifest does not carry).
+
 ## Credits
 
 - Inspired by [home-assistant-shortcuts](https://github.com/Carles-Figuerola/home-assistant-shortcuts)
