@@ -94,6 +94,21 @@ static bool subtitle_preset_valid(uint8_t fields) {
 static int16_t round_side_margin(int16_t width) {
   return (int16_t)((width * 12 + 50) / 100);
 }
+
+// Rows further from the vertical center sit on a narrower chord; on 260px
+// round watches widen their inset so the outer fully-visible row stays inside
+// the bezel too.
+static int16_t round_row_margin(const Layer *cell_layer, int16_t width) {
+  GRect r = layer_convert_rect_to_screen(cell_layer, layer_get_bounds(cell_layer));
+  int16_t dy = (int16_t)(r.origin.y + r.size.h / 2) - width / 2;
+  if (dy < 0) {
+    dy = -dy;
+  }
+  if (width >= 240 && dy > (width * 23 + 50) / 100) {
+    return (int16_t)((width * 18 + 50) / 100);
+  }
+  return round_side_margin(width);
+}
 #endif
 
 // ---------------------------------------------------------------------------
@@ -2075,7 +2090,7 @@ static void sub_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell
 #if defined(PBL_ROUND)
   GRect b = layer_get_bounds(cell_layer);
   bool selected = menu_cell_layer_is_highlighted(cell_layer);
-  const int16_t side = round_side_margin(b.size.w);
+  const int16_t side = round_row_margin(cell_layer, b.size.w);
   graphics_context_set_fill_color(ctx, selected ? s_accent : theme_bg());
   graphics_fill_rect(ctx, b, 0, GCornerNone);
   graphics_context_set_text_color(ctx, selected ? GColorBlack : theme_fg());
@@ -2348,7 +2363,7 @@ static void reorder_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *
   bool held = (s_reorder_held == (int32_t)cell_index->row);
 
 #if defined(PBL_ROUND)
-  const int16_t side = round_side_margin(b.size.w);
+  const int16_t side = round_row_margin(cell_layer, b.size.w);
   const int16_t icon_x = side;
   const int16_t text_x = side + 36;
   const int16_t text_w = b.size.w - side - text_x;
@@ -2709,7 +2724,7 @@ static void main_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
   GRect bounds = layer_get_bounds(cell_layer);
 
 #if defined(PBL_ROUND)
-  const int16_t side = round_side_margin(bounds.size.w);
+  const int16_t side = round_row_margin(cell_layer, bounds.size.w);
   const int16_t icon_x = side;
   const int16_t text_x = side + 36;
   const int16_t text_right = bounds.size.w - side;
@@ -3087,7 +3102,12 @@ static void main_window_load(Window *window) {
   layer_add_child(root, menu_layer_get_layer(s_main_menu));
   // Always start on the first shortcut.
   MenuIndex first = { .section = 0, .row = 1 };
+#if defined(PBL_ROUND)
+  // Avoid the center-focus animation leaving row 0 selected on round.
+  menu_layer_set_selected_index(s_main_menu, first, MenuRowAlignCenter, false);
+#else
   menu_layer_set_selected_index(s_main_menu, first, MenuRowAlignCenter, true);
+#endif
 }
 
 static void main_window_unload(Window *window) {
