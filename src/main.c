@@ -1040,7 +1040,9 @@ static bool s_pending_active;
 static Window *s_edit_window;
 static MenuLayer *s_edit_menu;
 static TextLayer *s_edit_status;
+static Layer *s_edit_hints;
 static bool s_edit_visible;
+static void edit_hints_refresh(void);
 
 static void edit_render(void);
 static void edit_fetch_done(void);
@@ -1212,11 +1214,13 @@ static void edit_show_status(const char *text, GColor color) {
   text_layer_set_text_color(s_edit_status, color);
   text_layer_set_text(s_edit_status, text);
   layer_set_hidden(text_layer_get_layer(s_edit_status), false);
+  edit_hints_refresh();
 }
 
 static void edit_hide_status(void) {
   if (s_edit_status) {
     layer_set_hidden(text_layer_get_layer(s_edit_status), true);
+    edit_hints_refresh();
   }
 }
 
@@ -1340,6 +1344,7 @@ static void edit_render(void) {
     return;
   }
   menu_layer_reload_data(s_edit_menu);
+  edit_hints_refresh();
 }
 
 //! The picker fetch completed: refresh the stored shortcut metadata (same as
@@ -1358,6 +1363,7 @@ static void edit_fetch_done(void) {
 
   if (s_label_filter[0]) {
     menu_layer_reload_data(s_edit_menu);
+    edit_hints_refresh();
     return;
   }
 
@@ -1393,6 +1399,7 @@ static void edit_fetch_done(void) {
     s_scripts[s_script_count++] = e;
   }
   menu_layer_reload_data(s_edit_menu);
+  edit_hints_refresh();
 }
 
 // ---- pick / unpick ----
@@ -1576,6 +1583,48 @@ static void draw_edge_nub(GContext *ctx, int16_t x, int16_t y, int16_t r) {
   graphics_fill_circle(ctx, GPoint(x, y), r);
 }
 
+// Fixed button hints live on their own layer above the menu, so they stay at
+// the hardware-button positions while cards scroll underneath. Only Select
+// and Up/Down are shown; Up/Down hide at the first/last card.
+static void edit_hints_update_proc(Layer *layer, GContext *ctx) {
+  if (s_script_count == 0) {
+    return;
+  }
+  if (s_edit_status && !layer_get_hidden(text_layer_get_layer(s_edit_status))) {
+    return;
+  }
+  GRect bounds = layer_get_bounds(layer);
+  const int16_t center = bounds.size.h / 2;
+  const int16_t up_y = (bounds.size.h * 22 + 50) / 100;
+  const int16_t down_y = (bounds.size.h * 78 + 50) / 100;
+  int16_t nub_r = bounds.size.w / 30;
+  if (nub_r < 5) {
+    nub_r = 5;
+  }
+#if defined(PBL_ROUND)
+  const int16_t side_x = (bounds.size.w * 91 + 50) / 100;
+#else
+  const int16_t side_x = bounds.size.w;
+#endif
+  uint16_t row = 0;
+  if (s_edit_menu) {
+    row = menu_layer_get_selected_index(s_edit_menu).row;
+  }
+  if (row > 0) {
+    draw_edge_nub(ctx, side_x, up_y, nub_r);
+  }
+  if (row + 1 < s_script_count) {
+    draw_edge_nub(ctx, side_x, down_y, nub_r);
+  }
+  draw_edge_nub(ctx, bounds.size.w, center, nub_r);
+}
+
+static void edit_hints_refresh(void) {
+  if (s_edit_hints) {
+    layer_mark_dirty(s_edit_hints);
+  }
+}
+
 //! Full-screen picker card in the style of the native Pebble notification
 //! page: accent banner with the entity icon/name, one muted meta line
 //! (type symbol · area · tags), a full-width OFF/ON/CONFIRM state band at
@@ -1732,29 +1781,6 @@ static void edit_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
   graphics_draw_text(ctx, foot, fonts_get_system_font(FONT_KEY_GOTHIC_14),
                      GRect(footer_x, footer_y, footer_w, footer_h),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-
-  // Subtle button hints: small bezel nubs at the physical button positions —
-  // Back left, Select mid-right, Up/Down upper/lower right. Up/Down appear
-  // only when another script card exists.
-  const int16_t up_y = (bounds.size.h * 22 + 50) / 100;
-  const int16_t down_y = (bounds.size.h * 78 + 50) / 100;
-  int16_t nub_r = bounds.size.w / 30;
-  if (nub_r < 5) {
-    nub_r = 5;
-  }
-#if defined(PBL_ROUND)
-  const int16_t side_x = (bounds.size.w * 91 + 50) / 100;
-#else
-  const int16_t side_x = bounds.size.w;
-#endif
-  if (cell_index->row > 0) {
-    draw_edge_nub(ctx, side_x, up_y, nub_r);
-  }
-  if (cell_index->row + 1 < s_script_count) {
-    draw_edge_nub(ctx, side_x, down_y, nub_r);
-  }
-  draw_edge_nub(ctx, bounds.size.w, center, nub_r);
-  draw_edge_nub(ctx, 0, center, nub_r);
 }
 
 static void edit_select_cb(MenuLayer *menu_layer, MenuIndex *cell_index, void *callback_context) {
@@ -1789,7 +1815,120 @@ static void edit_select_cb(MenuLayer *menu_layer, MenuIndex *cell_index, void *c
   }
   bar_animate_to(cycle_color(e->cycle));
   menu_layer_reload_data(s_edit_menu);
+  edit_hints_refresh();
 }
+
+static void edit_step(int16_t delta) {
+  if (!s_edit_menu || s_script_count == 0) {
+    return;
+  }
+  MenuIndex idx = menu_layer_get_selected_index(s_edit_menu);
+  int32_t row = (int32_t)idx.row + delta;
+  if (row < 0 || row >= (int32_t)s_script_count) {
+    return;
+  }
+  idx.row = (uint16_t)row;
+  menu_layer_set_selected_index(s_edit_menu, idx, MenuRowAlignCenter, false);
+  edit_hints_refresh();
+}
+
+static void edit_trigger_select(void) {
+  if (!s_edit_menu || s_script_count == 0) {
+    return;
+  }
+  MenuIndex idx = menu_layer_get_selected_index(s_edit_menu);
+  edit_select_cb(s_edit_menu, &idx, NULL);
+}
+
+static void edit_selection_changed(MenuLayer *menu_layer, MenuIndex new_index,
+                                   MenuIndex old_index, void *callback_context) {
+  (void)menu_layer;
+  (void)new_index;
+  (void)old_index;
+  (void)callback_context;
+  edit_hints_refresh();
+}
+
+static void edit_click_up(ClickRecognizerRef recognizer, void *context) {
+  (void)recognizer;
+  (void)context;
+  edit_step(-1);
+}
+
+static void edit_click_down(ClickRecognizerRef recognizer, void *context) {
+  (void)recognizer;
+  (void)context;
+  edit_step(1);
+}
+
+static void edit_click_select(ClickRecognizerRef recognizer, void *context) {
+  (void)recognizer;
+  (void)context;
+  edit_trigger_select();
+}
+
+static void edit_click_config_provider(void *context) {
+  (void)context;
+  window_single_click_subscribe(BUTTON_ID_UP, edit_click_up);
+  window_single_click_subscribe(BUTTON_ID_DOWN, edit_click_down);
+  window_single_click_subscribe(BUTTON_ID_SELECT, edit_click_select);
+}
+
+#if defined(PBL_PLATFORM_EMERY) || defined(PBL_PLATFORM_GABBRO)
+#define EDIT_SWIPE_DIST 30
+#define EDIT_TAP_SLOP 12
+
+static bool s_edit_touch_active;
+static bool s_edit_gest_active;
+static GPoint s_edit_touch_start;
+
+// Picker touch is page-based, not a free scroll: no content movement while
+// dragging, then one instant card step on liftoff. A short tap still cycles
+// the state like SELECT.
+static void edit_touch_handler(const TouchEvent *event, void *context) {
+  (void)context;
+  if (!s_edit_menu || !s_touch_enabled || !s_edit_visible) {
+    return;
+  }
+  if (event->type == TouchEvent_Touchdown) {
+    s_edit_touch_start = GPoint(event->x, event->y);
+    s_edit_gest_active = true;
+    return;
+  }
+  if (!s_edit_gest_active) {
+    return;
+  }
+  if (event->type == TouchEvent_PositionUpdate) {
+    return;
+  }
+  s_edit_gest_active = false;
+  int16_t dx = (int16_t)(event->x - s_edit_touch_start.x);
+  int16_t dy = (int16_t)(event->y - s_edit_touch_start.y);
+  int16_t adx = dx < 0 ? -dx : dx;
+  int16_t ady = dy < 0 ? -dy : dy;
+  if (ady >= EDIT_SWIPE_DIST && ady > adx) {
+    edit_step(dy < 0 ? 1 : -1);
+  } else if (adx < EDIT_TAP_SLOP && ady < EDIT_TAP_SLOP) {
+    edit_trigger_select();
+  }
+}
+
+static void edit_touch_arm(void) {
+  if (!s_edit_touch_active && s_touch_enabled && touch_service_is_enabled()) {
+    touch_service_subscribe(edit_touch_handler, NULL);
+    s_edit_touch_active = true;
+    s_edit_gest_active = false;
+  }
+}
+
+static void edit_touch_disarm(void) {
+  if (s_edit_touch_active) {
+    touch_service_unsubscribe();
+    s_edit_touch_active = false;
+    s_edit_gest_active = false;
+  }
+}
+#endif
 
 // ---- window handlers ----
 
@@ -1808,8 +1947,9 @@ static void edit_window_load(Window *window) {
     .get_cell_height = edit_get_cell_height,
     .draw_row = edit_draw_row,
     .select_click = edit_select_cb,
+    .selection_changed = edit_selection_changed,
   });
-  menu_layer_set_click_config_onto_window(s_edit_menu, window);
+  window_set_click_config_provider(window, edit_click_config_provider);
   menu_layer_pad_bottom_enable(s_edit_menu, true);
   // Theme + accent highlight.
   menu_layer_set_normal_colors(s_edit_menu, theme_bg(), theme_fg());
@@ -1831,6 +1971,17 @@ static void edit_window_load(Window *window) {
   text_layer_set_background_color(s_edit_status, GColorClear);
   text_layer_set_text_color(s_edit_status, theme_fg());
   layer_add_child(root, text_layer_get_layer(s_edit_status));
+
+  s_edit_hints = layer_create(bounds);
+  layer_set_update_proc(s_edit_hints, edit_hints_update_proc);
+  layer_add_child(root, s_edit_hints);
+
+#if defined(PBL_PLATFORM_EMERY) || defined(PBL_PLATFORM_GABBRO)
+  // Picker owns its touch gestures (one card per swipe); keep the firmware
+  // gesture bridge off so it cannot free-scroll between full-screen cards.
+  app_touch_navigation_enable(false);
+  edit_touch_arm();
+#endif
 }
 
 static void edit_window_unload(Window *window) {
@@ -1842,6 +1993,14 @@ static void edit_window_unload(Window *window) {
     animation_unschedule(a);
   }
   s_bar_row = 0xFFFF;
+#if defined(PBL_PLATFORM_EMERY) || defined(PBL_PLATFORM_GABBRO)
+  edit_touch_disarm();
+  app_touch_navigation_enable(s_touch_enabled);
+#endif
+  if (s_edit_hints) {
+    layer_destroy(s_edit_hints);
+    s_edit_hints = NULL;
+  }
   menu_layer_destroy(s_edit_menu);
   text_layer_destroy(s_edit_status);
   s_edit_menu = NULL;
@@ -3211,7 +3370,7 @@ static void inbox_received(DictionaryIterator *iter, void *context) {
       auto_t ? auto_t->value->int32 : s_autoclose_seconds);
     apply_accent();
     apply_theme();
-    app_touch_navigation_enable(s_touch_enabled);
+    app_touch_navigation_enable(s_edit_window ? false : s_touch_enabled);
     APP_LOG(APP_LOG_LEVEL_INFO, "Config saved from phone");
     if (s_dialog_active) {
       dialog_show_final(true, "Settings saved");

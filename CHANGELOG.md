@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.9.2
+
+Shortcut picker fixes from hardware testing on Pebble Time 2.
+
+- Button hints now stay fixed at the right-edge hardware positions while
+  cards change; the misplaced Back hint is removed, leaving Select and
+  Up/Down (Up/Down hide at the first and last script)
+- Picker swipes and Up/Down buttons switch exactly one card at a time with
+  no free scrolling; swiping no longer leaves the picker between cards
+
 ## 0.9.1
 
 Shortcut picker polish: button hints and a cleaner card.
