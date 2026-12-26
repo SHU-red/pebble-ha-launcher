@@ -1569,13 +1569,17 @@ static void bar_animate_to(GColor to) {
   animation_schedule(s_bar_anim);
 }
 
+// Small bezel nub: a filled circle centered on the screen edge, so the
+// screen clips it to a subtle bump where the hardware button sits.
+static void draw_edge_nub(GContext *ctx, int16_t x, int16_t y, int16_t r) {
+  graphics_context_set_fill_color(ctx, theme_fg());
+  graphics_fill_circle(ctx, GPoint(x, y), r);
+}
+
 //! Full-screen picker card in the style of the native Pebble notification
-//! page: white body, colored top banner (32px) with the entity icon in it,
-//! black info text. A full-width color band at the select-button level shows
-//! the OFF/ON/CONFIRM state (grey/green/orange) and toggles on SELECT.
-//! Four strictly separated regions: banner | top split (Type | Area) |
-//! state band | bottom split (Tags | Category) as full-width label/value
-//! rows — muted bold labels, black values, no fills; entity key as footer.
+//! page: accent banner with the entity icon/name, one muted meta line
+//! (type symbol · area · tags), a full-width OFF/ON/CONFIRM state band at
+//! the select-button level, and a muted entity-id footer.
 static void edit_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cell_index,
                           void *callback_context) {
   ScriptEntry *e = &s_scripts[cell_index->row];
@@ -1600,17 +1604,11 @@ static void edit_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
   const int16_t badge_cy = header_cy;
   const int16_t row_top1 = (bounds.size.h * 31 + 50) / 100;
   const int16_t row_h = (bounds.size.h * 9 + 50) / 100;
-  const int16_t bar_h = (bounds.size.h * 13 + 50) / 100;
-  const int16_t row_bot1 = (bounds.size.h * 58 + 50) / 100;
-  const int16_t row_bot2 = (bounds.size.h * 67 + 50) / 100;
-  const int16_t tags_y = row_bot1;
-  const int16_t cat_y = row_bot2;
-  const int16_t sub_h = row_h;
+  const int16_t bar_h = (bounds.size.h * 16 + 50) / 100;
   const int16_t footer_x = (bounds.size.w * 17 + 50) / 100;
   const int16_t footer_y = (bounds.size.h * 77 + 50) / 100;
   const int16_t footer_w = (bounds.size.w * 66 + 50) / 100;
   const int16_t footer_h = (bounds.size.h * 8 + 50) / 100;
-  const int16_t area_val_x = margin + 62;
 #else
   const int16_t margin = 10;
   const int16_t row_right = bounds.size.w - margin;
@@ -1623,15 +1621,8 @@ static void edit_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
   const int16_t badge_cx = bounds.size.w - 16;
   const int16_t badge_cy = 16;
   const int16_t row_top1 = banner_h + 1;              // 33
-  const int16_t row_top2 = row_top1 + 16;             // 49
   const int16_t row_h = 16;
-  const int16_t bar_h = 34;
-  const int16_t bar_top = center - bar_h / 2;
-  const int16_t row_bot1 = bar_top + bar_h + 4;       // 105
-  const int16_t row_bot2 = row_bot1 + 19;             // 124
-  const int16_t tags_y = row_bot1 + 1;
-  const int16_t cat_y = row_bot2 + 1;
-  const int16_t sub_h = 18;
+  const int16_t bar_h = 38;
   const int16_t footer_x = margin;
   const int16_t footer_y = bounds.size.h - 22;
   const int16_t footer_w = bounds.size.w - 2 * margin;
@@ -1691,82 +1682,14 @@ static void edit_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
                      GRect(0, center - 14, bounds.size.w, 28),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentCenter, NULL);
 
-  // Four-region card: banner | Type | state bar | Tags | Category | footer.
-  // Muted bold labels left, foreground values right, empty values '—'.
-  // Value x-offsets are the measured GOTHIC_14_BOLD label advances + 6px
-  // gap. (Text rects are at least 16px tall: Gothic 14 glyph ink spans up to
-  // 16px and graphics_draw_text clips to its box.)
-  const GColor muted = theme_muted();
-  const GColor fg = theme_fg();
-#if defined(PBL_ROUND)
-  // Circle space folds Type and Area into one row: symbol + type label, then
-  // the area value. The rest of the card keeps the four-region order.
-  {
-    graphics_context_set_text_color(ctx, muted);
-    if (e->type) {
-      if (s_scene_tri) {
-        graphics_context_set_fill_color(ctx, muted);
-        gpath_move_to(s_scene_tri, GPoint(margin + 3, row_top1 + row_h / 2));
-        gpath_draw_filled(ctx, s_scene_tri);
-      }
-      graphics_draw_text(ctx, "Scene", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                         GRect(margin + 14, row_top1, area_val_x - margin - 14, row_h),
-                         GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-    } else {
-      graphics_draw_text(ctx, "$", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                         GRect(margin, row_top1, 10, row_h),
-                         GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-      graphics_draw_text(ctx, "Script", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                         GRect(margin + 14, row_top1, area_val_x - margin - 14, row_h),
-                         GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-    }
-    graphics_context_set_text_color(ctx, fg);
-    graphics_draw_text(ctx, e->area[0] ? e->area : "—",
-                       fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                       GRect(area_val_x, row_top1, row_right - area_val_x, row_h),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  // Single muted meta line under the banner: type symbol + area + tags.
+  // Static buffers keep the draw callback's frame small.
+  static char meta[160];
+  static char meta_line[176];
+  meta[0] = '\0';
+  if (e->area[0]) {
+    snprintf(meta, sizeof(meta), "%s", e->area);
   }
-#else
-  // ---- Top split: Type | Area ----
-  graphics_context_set_text_color(ctx, fg);
-  if (e->type) {
-    // Scene: drawn play triangle (U+25B6 is not in the system fonts), then
-    // the word — same legend as the main screen's leading symbol.
-    if (s_scene_tri) {
-      graphics_context_set_fill_color(ctx, fg);
-      gpath_move_to(s_scene_tri, GPoint(margin + 3, row_top1 + row_h / 2));
-      gpath_draw_filled(ctx, s_scene_tri);
-    }
-    graphics_draw_text(ctx, "Scene", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                       GRect(margin + 14, row_top1, row_right - margin - 14, row_h),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  } else {
-    graphics_draw_text(ctx, "$", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                       GRect(margin, row_top1, 10, row_h),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-    graphics_draw_text(ctx, "Script", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                       GRect(margin + 14, row_top1, row_right - margin - 14, row_h),
-                       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  }
-
-  // Area row: 'AREA' label (31px), value right after it (max width).
-  graphics_context_set_text_color(ctx, muted);
-  graphics_draw_text(ctx, "AREA", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                     GRect(margin, row_top2, 31, row_h),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  graphics_context_set_text_color(ctx, fg);
-  graphics_draw_text(ctx, e->area[0] ? e->area : "—",
-                     fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                     GRect(margin + 37, row_top2, row_right - margin - 37, row_h),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-#endif
-
-  // ---- Bottom split: Tags | Category ----
-  // Tags row: labels joined with '·' (one row, ellipsis on overflow).
-  // Static so the draw callback does not reserve ~260 bytes of the app's
-  // 2KB stack (chalk/basalt/diorite); the firmware text path needs the rest.
-  static char tags[192];
-  tags[0] = '\0';
   const char *p = e->labels;
   while (p && p[0]) {
     const char *comma = strchr(p, ',');
@@ -1774,31 +1697,31 @@ static void edit_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
     while (len > 0 && p[len - 1] == ' ') {
       len--;
     }
-    size_t l = strlen(tags);
-    snprintf(tags + l, sizeof(tags) - l, "%s%.*s", l ? " · " : "", (int)len, p);
+    size_t l = strlen(meta);
+    snprintf(meta + l, sizeof(meta) - l, "%s%.*s", l ? " · " : "", (int)len, p);
     p = comma ? comma + 1 : NULL;
   }
+  const GColor muted = theme_muted();
   graphics_context_set_text_color(ctx, muted);
-  graphics_draw_text(ctx, "TAGS", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                     GRect(margin, tags_y, 32, sub_h),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  graphics_context_set_text_color(ctx, fg);
-  graphics_draw_text(ctx, tags[0] ? tags : "—",
-                     fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                     GRect(margin + 38, tags_y, row_right - margin - 38, sub_h),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-
-  // Category row: HA categories (entity-registry scope mapping) are only
-  // exposed over WebSocket, which PebbleKit JS cannot use, so the value is
-  // always '—' unless a future HA release exposes them via REST/templates.
-  graphics_context_set_text_color(ctx, muted);
-  graphics_draw_text(ctx, "CATEGORY", fonts_get_system_font(FONT_KEY_GOTHIC_14_BOLD),
-                     GRect(margin, cat_y, 63, sub_h),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
-  graphics_context_set_text_color(ctx, fg);
-  graphics_draw_text(ctx, "—", fonts_get_system_font(FONT_KEY_GOTHIC_14),
-                     GRect(margin + 69, cat_y, row_right - margin - 69, sub_h),
-                     GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  if (e->type) {
+    // Scene: drawn play triangle, same legend as the main screen.
+    if (s_scene_tri) {
+      graphics_context_set_fill_color(ctx, muted);
+      gpath_move_to(s_scene_tri, GPoint(margin + 1, row_top1 + row_h / 2));
+      gpath_draw_filled(ctx, s_scene_tri);
+    }
+    if (meta[0]) {
+      snprintf(meta_line, sizeof(meta_line), "· %s", meta);
+      graphics_draw_text(ctx, meta_line, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                         GRect(margin + 13, row_top1, row_right - margin - 13, row_h),
+                         GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+    }
+  } else {
+    snprintf(meta_line, sizeof(meta_line), meta[0] ? "$ · %s" : "$", meta);
+    graphics_draw_text(ctx, meta_line, fonts_get_system_font(FONT_KEY_GOTHIC_14),
+                       GRect(margin, row_top1, row_right - margin, row_h),
+                       GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+  }
 
   // Footer: the full entity id (script.<key> / scene.<key>, like the
   // notification timestamp line) — distinguishes same-named scene/script
@@ -1809,6 +1732,29 @@ static void edit_draw_row(GContext *ctx, const Layer *cell_layer, MenuIndex *cel
   graphics_draw_text(ctx, foot, fonts_get_system_font(FONT_KEY_GOTHIC_14),
                      GRect(footer_x, footer_y, footer_w, footer_h),
                      GTextOverflowModeTrailingEllipsis, GTextAlignmentLeft, NULL);
+
+  // Subtle button hints: small bezel nubs at the physical button positions —
+  // Back left, Select mid-right, Up/Down upper/lower right. Up/Down appear
+  // only when another script card exists.
+  const int16_t up_y = (bounds.size.h * 22 + 50) / 100;
+  const int16_t down_y = (bounds.size.h * 78 + 50) / 100;
+  int16_t nub_r = bounds.size.w / 30;
+  if (nub_r < 5) {
+    nub_r = 5;
+  }
+#if defined(PBL_ROUND)
+  const int16_t side_x = (bounds.size.w * 91 + 50) / 100;
+#else
+  const int16_t side_x = bounds.size.w;
+#endif
+  if (cell_index->row > 0) {
+    draw_edge_nub(ctx, side_x, up_y, nub_r);
+  }
+  if (cell_index->row + 1 < s_script_count) {
+    draw_edge_nub(ctx, side_x, down_y, nub_r);
+  }
+  draw_edge_nub(ctx, bounds.size.w, center, nub_r);
+  draw_edge_nub(ctx, 0, center, nub_r);
 }
 
 static void edit_select_cb(MenuLayer *menu_layer, MenuIndex *cell_index, void *callback_context) {

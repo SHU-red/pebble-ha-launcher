@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.1
+
+Shortcut picker polish: button hints and a cleaner card.
+
+- Rounded nubs on the screen edge show the hardware buttons: Back on the
+  left, Select on the right, and Up/Down on the right only when another
+  script is available
+- Picker cards are decluttered: the empty Category row and separate
+  Type/Area/Tags rows are replaced by one muted line with the type symbol,
+  area, and tags; the OFF/ON/CONFIRM state band is taller and easier to
+  read across round and rectangular watches
+
 ## 0.9.0
 
 Pebble Round support: every screen now fits the circular display, and the
