@@ -1881,6 +1881,7 @@ static void edit_click_config_provider(void *context) {
 static bool s_edit_touch_active;
 static bool s_edit_gest_active;
 static GPoint s_edit_touch_start;
+static GPoint s_edit_touch_last;
 
 // Picker touch is page-based, not a free scroll: no content movement while
 // dragging, then one instant card step on liftoff. A short tap still cycles
@@ -1892,6 +1893,7 @@ static void edit_touch_handler(const TouchEvent *event, void *context) {
   }
   if (event->type == TouchEvent_Touchdown) {
     s_edit_touch_start = GPoint(event->x, event->y);
+    s_edit_touch_last = s_edit_touch_start;
     s_edit_gest_active = true;
     return;
   }
@@ -1899,11 +1901,12 @@ static void edit_touch_handler(const TouchEvent *event, void *context) {
     return;
   }
   if (event->type == TouchEvent_PositionUpdate) {
+    s_edit_touch_last = GPoint(event->x, event->y);
     return;
   }
   s_edit_gest_active = false;
-  int16_t dx = (int16_t)(event->x - s_edit_touch_start.x);
-  int16_t dy = (int16_t)(event->y - s_edit_touch_start.y);
+  int16_t dx = (int16_t)(s_edit_touch_last.x - s_edit_touch_start.x);
+  int16_t dy = (int16_t)(s_edit_touch_last.y - s_edit_touch_start.y);
   int16_t adx = dx < 0 ? -dx : dx;
   int16_t ady = dy < 0 ? -dy : dy;
   if (ady >= EDIT_SWIPE_DIST && ady > adx) {
